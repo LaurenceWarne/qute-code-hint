@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 
 import os
-import html
 import re
 import sys
-import xml.etree.ElementTree as ET
+from html.parser import HTMLParser
 try:
     import pyperclip
 except ImportError:
@@ -18,16 +17,16 @@ else:
     PYPERCLIP = True
 
 
-def parse_text_content(element):
-    # https://stackoverflow.com/a/35591507/15245191
-    magic = '''<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN"
-                "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd" [
-                <!ENTITY nbsp ' '>
-                ]>'''
-    root = ET.fromstring(magic + element)
-    text = ET.tostring(root, encoding="unicode", method="text")
-    text = html.unescape(text)
-    return text
+def text_with_line_breaks(html):
+    parts = []
+    parser = HTMLParser()
+    parser.handle_data = parts.append
+    parser.handle_starttag = lambda tag, attrs: parts.append(
+        "\n" if tag == "br" else ""
+    )
+    parser.feed(html)
+    parser.close()
+    return "".join(parts)
 
 
 def send_command_to_qute(command):
@@ -39,8 +38,13 @@ def main():
     delimiter = sys.argv[1] if len(sys.argv) > 1 else ";"
     # For info on qute environment vairables, see
     # https://github.com/qutebrowser/qutebrowser/blob/master/doc/userscripts.asciidoc
-    element = os.environ.get("QUTE_SELECTED_HTML")
-    code_text = parse_text_content(element)
+    code_text = os.environ["QUTE_SELECTED_TEXT"]
+    if "\n" not in code_text.strip():
+        # some pages separate lines with <br>
+        code_text = text_with_line_breaks(os.environ["QUTE_SELECTED_HTML"])
+        code_text = code_text.rstrip("\n")
+    # pages use non-breaking spaces, which would break pasted code
+    code_text = code_text.replace("\xa0", " ")
     re_remove_dollars = re.compile(r"^(\$ )", re.MULTILINE)
     code_text = re.sub(re_remove_dollars, '', code_text)
     if PYPERCLIP:
